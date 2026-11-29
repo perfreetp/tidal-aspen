@@ -1,0 +1,23 @@
+{
+  "name": "gsnet-planner",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "站网布局草案生成与覆盖试算系统(原型)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "smoke": "tsc -p tsconfig.smoke.json && node .smoke/scripts/smoke.js"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.170.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}
