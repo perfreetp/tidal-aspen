@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>engine smoke</title>
+    <style>body { margin: 0 } canvas { width: 1400px; height: 900px }</style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script type="module">
+      import { CorridorEngine } from '/src/engine/engine.js'
+      import { generateScenario } from '/src/lib/demoData.js'
+      import { exportLayout } from '/src/engine/exportLayout.js'
+
+      const log = []
+      const ok = (name, cond, extra = '') =>
+        log.push(`${cond ? 'PASS' : 'FAIL'} | ${name}${extra ? ' | ' + extra : ''}`)
+
+      const scenario = generateScenario('eco-corridor-2026')
+      let heavyResolve
+      const heavyDone = new Promise((r) => (heavyResolve = r))
+      const canvas = document.getElementById('c')
+      const engine = new CorridorEngine(canvas, scenario, (ev) => {
+        if (ev.kind === 'heavy') {
+          window.__conflicts = ev.conflicts
+          window.__stats = ev.stats
+          heavyResolve()
+        }
+      })
+      await heavyDone
+
+      ok('初始冲突非空（斑块/道路/越界）', engine.conflicts.length > 0, `${engine.conflicts.length} 条`)
+      const typeSet = new Set(engine.conflicts.map((c) => c.type))
+      ok('三类冲突齐全', ['patch', 'road', 'outside'].every((t) => typeSet.has(t)), [...typeSet].join(','))
+      ok('三级均有面积', engine.stats.bandAreas.every((a) => a > 100), engine.stats.bandAreas.map(Math.round).join(','))
+      ok('越界面积被识别', engine.stats.outsideAreas.some((a) => a > 1), engine.stats.outsideAreas.map(Math.round).join(','))
+
+      // 1) 滑杆联动：宽度约束 一级 ≤ 二级 ≤ 三级
+      const before = [...scenario.widths]
+      engine.setWidths([120, 40, 200])
+      await new Promise((r) => setTimeout(r, 300))
+      const w = scenario.widths
+      ok('宽度依赖约束保持', w[0] <= w[1] && w[1] <= w[2], w.join('/'))
+      engine.setWidths([30, 60, 120])
+      await new Promise((r) => setTimeout(r, 300))
+      ok('宽度可复位', scenario.widths.join(',') === before.join(','), scenario.widths.join(','))
+
+      // 2) 改廊道中线 -> 自动重生成
+      const corridor0 = JSON.stringify(scenario.corridor)
+      scenario.corridor[2].x += 60
+      engine.requestLight()
+      await new Promise((r) => setTimeout(r, 350))
+      ok('中线变更触发重建', engine.bandItems.length === 3 && engine.stats.bandAreas[0] > 0)
+
+      // 3) 手裁：面积应减少，且记录持久化
+      const areaBeforeClip = engine.stats.bandAreas[2]
+      const pt = { x: scenario.corridor[3].x + scenario.widths[2] * 0.5, y: scenario.corridor[3].y }
+      const clip = engine.addClipAt(pt)
+      await new Promise((r) => setTimeout(r, 350))
+      ok('手裁记录入场景', scenario.clips.length === 1 && scenario.clips[0].id === clip.id)
+      ok('手裁后三级面积减小', engine.stats.bandAreas[2] < areaBeforeClip,
+        `${Math.round(areaBeforeClip)} -> ${Math.round(engine.stats.bandAreas[2])}`)
+
+      // 4) 改中线后手裁保留（功能点 5）
+      scenario.corridor[4].y += 45
+      engine.requestLight()
+      await new Promise((r) => setTimeout(r, 350))
+      ok('改中线后手裁段保留', scenario.clips.length === 1)
+
+      // 5) 沿边界裁掉全部越界段
+      const outsideBefore = engine.stats.outsideAreas.reduce((a, b) => a + b, 0)
+      const n = engine.clipAllOutside()
+      await new Promise((r) => setTimeout(r, 350))
+      const outsideAfter = engine.stats.outsideAreas.reduce((a, b) => a + b, 0)
+      ok('沿边界自动裁剪', n >= 1 && outsideAfter < outsideBefore,
+        `裁 ${n} 段, 越界 ${Math.round(outsideBefore)} -> ${Math.round(outsideAfter)}`)
+
+      // 6) 撤销/清空手裁
+      engine.undoLastClip()
+      await new Promise((r) => setTimeout(r, 300))
+      ok('撤销手裁', scenario.clips.length >= 1)
+      engine.clearClips()
+      await new Promise((r) => setTimeout(r, 300))
+      ok('清空手裁', scenario.clips.length === 0)
+
+      // 7) 阻力面
+      const visualMode = new URLSearchParams(location.search).get('mode')
+      engine.setShowResistance(true)
+      await new Promise((r) => setTimeout(r, 300))
+      const cells = engine.layers.resistance.children[0]?.children.length || 0
+      ok('阻力栅格已生成', cells > 50, `${cells} 格`)
+      if (visualMode !== 'resistance') engine.setShowResistance(false)
+
+      // 视觉模式：手裁一处后停留在画面上供截图
+      if (visualMode === 'clipped') {
+        engine.addClipAt({ x: scenario.corridor[2].x + 40, y: scenario.corridor[2].y })
+        await new Promise((r) => setTimeout(r, 350))
+      }
+
+      // 8) 踏脚石分级
+      const inside = engine.stoneInfo.filter((s) => s.inside)
+      ok('踏脚石自动分级', engine.stoneInfo.length === 10 && inside.length > 0,
+        `入级 ${inside.length}/10`)
+
+      // 9) 冲突定位不报错
+      let locateOk = true
+      try { engine.locate(engine.conflicts[0].id) } catch { locateOk = false }
+      ok('冲突定位', locateOk)
+
+      // 10) 工具切换
+      engine.setTool('cut')
+      ok('工具切换-手裁', engine.tool === 'cut')
+      engine.setTool('select')
+
+      // 11) 导出 PNG / SVG
+      let pngOk = false, svgOk = false, pngLen = 0, svgHead = ''
+      try {
+        const png = exportLayout(scenario, engine, 'png', { title: '测试成果图', fingerprint: 'TESTFP' })
+        pngOk = png.startsWith('data:image/png')
+        pngLen = png.length
+      } catch (e) { pngOk = false; log.push('PNG 异常: ' + e.message) }
+      try {
+        const svg = exportLayout(scenario, engine, 'svg', { title: '测试成果图', fingerprint: 'TESTFP' })
+        svgOk = svg.includes('<svg') && svg.includes('测试成果图')
+        svgHead = svg.slice(0, 40).replace(/\n/g, ' ')
+      } catch (e) { svgOk = false; log.push('SVG 异常: ' + e.message) }
+      ok('A3 PNG 导出', pngOk, `${Math.round(pngLen / 1024)} KB`)
+      ok('A3 SVG 导出', svgOk, svgHead)
+
+      // 12) 图层显隐
+      engine.setLayerVisible('road', false)
+      ok('图层显隐', engine.layers.road.visible === false)
+      engine.setLayerVisible('road', true)
+
+      // 13) 可复现：同种子场景深度一致
+      const s2 = generateScenario('eco-corridor-2026')
+      const s3 = generateScenario('eco-corridor-2026')
+      ok('同种子完全复现', JSON.stringify(s2) === JSON.stringify(s3))
+      const s4 = generateScenario('different-seed')
+      ok('异种子结果不同', JSON.stringify(s4) !== JSON.stringify(s2))
+
+      const failed = log.filter((l) => l.startsWith('FAIL'))
+      window.__RESULT__ = { log, failed: failed.length }
+      document.title = 'SMOKE-DONE:' + failed.length
+      console.log('SMOKE_RESULT\n' + JSON.stringify({ log, failed: failed.length }, null, 2))
+    </script>
+  </body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "corridor-buffer-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "生态廊道多级缓冲区分析与叠压核查工具 (Vue3 + Paper.js)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "paper": "^0.12.18",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.7"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}

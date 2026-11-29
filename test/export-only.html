@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="UTF-8" /><title>export only</title>
+    <style>body { margin: 0 } img { display: block; width: 1684px; height: 1191px }</style>
+  </head>
+  <body>
+    <img id="out" />
+    <script type="module">
+      import { CorridorEngine } from '/src/engine/engine.js'
+      import { generateScenario } from '/src/lib/demoData.js'
+      import { exportLayout } from '/src/engine/exportLayout.js'
+
+      const scenario = generateScenario('eco-corridor-2026')
+      const off = document.createElement('canvas')
+      off.width = 1400
+      off.height = 900
+      Object.defineProperty(off, 'clientWidth', { value: 1400 })
+      Object.defineProperty(off, 'clientHeight', { value: 900 })
+      const engine = new CorridorEngine(off, scenario, () => {})
+      await new Promise((r) => setTimeout(r, 400))
+      engine.addClipAt({ x: scenario.corridor[2].x + 40, y: scenario.corridor[2].y })
+      await new Promise((r) => setTimeout(r, 300))
+
+      const url = exportLayout(scenario, engine, 'png', {
+        title: '生态廊道多级缓冲区分析成果图',
+        project: '某某流域生态廊道修复工程',
+        designer: '某某生态修复设计院',
+        drawingNo: 'EC-BUF-2026-01',
+        fingerprint: 'C4C30205C1930D8'
+      })
+      document.getElementById('out').src = url
+      document.title = 'EXPORT-DONE'
+    </script>
+  </body>
+</html>
