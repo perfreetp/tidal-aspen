@@ -1,0 +1,137 @@
+<title>校园气象观测场 · 日照与阴影模拟</title>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #f6f8f4; --panel: #ffffff; --ink: #1f2a1d; --muted: #5d6b5a;
+    --line: #d7decf; --accent: #2e7d32; --warn: #d32f2f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin-bottom: 12px; font-size: 12px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 12px;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+  .ctl { display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
+  .ctl label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .ctl input[type=range] { width: 220px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  button {
+    border: 1px solid var(--line); background: #fff; border-radius: 6px;
+    padding: 5px 10px; cursor: pointer; font-size: 12px;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  .readouts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .stat {
+    background: #f1f6ec; border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; min-width: 118px;
+  }
+  .stat .k { font-size: 10px; color: var(--muted); }
+  .stat .v { font-size: 15px; font-weight: 700; }
+  #pointStatus { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    background: #fff8e8; border: 1px solid #ecd9a8; border-radius: 999px;
+    padding: 3px 10px; font-size: 12px;
+  }
+  .stage-wrap { display: flex; justify-content: center; }
+  .stage {
+    position: relative; width: 1036px; max-width: 100%;
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #eef3e8;
+  }
+  canvas.layer { position: absolute; left: 0; top: 0; }
+  #heatmap { z-index: 1; }
+  #paperCanvas { z-index: 2; position: relative; }
+  @media (max-width: 1080px) {
+    .stage { height: auto !important; aspect-ratio: 1036 / 686; }
+    canvas.layer, #paperCanvas { width: 100% !important; height: 100% !important; }
+    .ctl input[type=range] { width: 150px; }
+  }
+  .bars-wrap { display: flex; justify-content: center; }
+  .bars {
+    width: 1036px; max-width: 100%; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+  }
+  .bars h2 { font-size: 13px; margin: 0 0 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .help { font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .help b { color: var(--ink); }
+  #nudge button { padding: 3px 8px; min-width: 34px; }
+</style>
+
+<h1>校园气象观测场 · 太阳高度角 / 方位角与遮挡模拟</h1>
+<div class="sub">Paper.js 平面图与平行光阴影 · 影长 L = h / tan(hₛ) · 拖动时间轴、测点与气象箱,所有结果按当前时刻纯函数重算,可任意回放</div>
+
+<div class="panel">
+  <div class="controls">
+    <div class="ctl">
+      <label>日期(决定赤纬)</label>
+      <input type="date" id="dateInput" value="2026-06-22">
+    </div>
+    <div class="ctl">
+      <label>纬度 <span id="latNumLabel"></span></label>
+      <div class="row">
+        <input type="range" id="latSlider" min="-66" max="66" value="30">
+        <input type="number" id="latNum" min="-66" max="66" value="30" style="width:64px"> °N
+      </div>
+    </div>
+    <div class="ctl">
+      <label>真太阳时 <b id="timeVal" style="font-size:14px">12:00</b></label>
+      <div class="row">
+        <input type="range" id="timeSlider" min="0" max="1440" value="720" step="1">
+        <button id="playBtn">▶ 播放</button>
+      </div>
+    </div>
+    <div class="ctl">
+      <label>观测箱微调(每步 5cm,逼近临界)</label>
+      <div id="nudge" class="row">
+        <button data-dx="-1" data-dy="0" data-step="0.05">←</button>
+        <button data-dx="1" data-dy="0" data-step="0.05">→</button>
+        <button data-dx="0" data-dy="1" data-step="0.05">↑北</button>
+        <button data-dx="0" data-dy="-1" data-step="0.05">↓南</button>
+        <button id="resetBtn">重置布局</button>
+      </div>
+    </div>
+  </div>
+  <div class="readouts">
+    <div class="stat"><div class="k">太阳高度角 hₛ</div><div class="v" id="altVal">—</div></div>
+    <div class="stat"><div class="k">太阳方位角 A(北起顺时针)</div><div class="v" id="azVal">—</div></div>
+    <div class="stat"><div class="k">旗杆影长 = 10/tan(hₛ)</div><div class="v" id="shadowVal">—</div></div>
+    <div class="stat"><div class="k">日出 / 日落</div><div class="v" id="sunrsVal" style="font-size:13px">—</div></div>
+  </div>
+  <div id="pointStatus"></div>
+</div>
+
+<div class="stage-wrap">
+  <div class="stage" style="height:686px">
+    <canvas id="heatmap" class="layer" width="1036" height="686"></canvas>
+    <canvas id="paperCanvas" width="1036" height="686"></canvas>
+  </div>
+</div>
+
+<div class="bars-wrap" style="margin-top:12px">
+  <div class="bars">
+    <h2>各测点全天遮挡时段(红三角 = 当前时刻;时间轴回拖,场景与标记一起回到那一刻)</h2>
+    <canvas id="barcanvas" width="1000" height="150"></canvas>
+    <div class="legend">
+      <span><i style="background:#f5a623"></i>见光(直射+散射)</span>
+      <span><i style="background:#2e7d32"></i>树冠遮挡</span>
+      <span><i style="background:#8d6e63"></i>观测箱遮挡</span>
+      <span><i style="background:#546e7a"></i>旗杆影</span>
+      <span><i style="background:#2a3346"></i>夜间</span>
+    </div>
+    <div class="help">
+      <b>临界复现:</b>把时间固定在某一时刻,拖动气象箱(或用 5cm 微调按钮)使测点贴近箱体阴影边缘 —— 测点状态与下方时段条会在跨越边界的同一帧从「见光」变为「全遮」,判定带 2cm 容差,同一位置重复计算结果完全一致。
+      <b>对比:</b>测点 A 预置在树下、测点 B 在空地,拖时间轴即可对比两边见光时刻;两个测点都可直接拖动。
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.15/paper-full.min.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
