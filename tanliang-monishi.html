@@ -1,0 +1,401 @@
+<title>饮片摊晾翻动模拟</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#f4f1ea; --panel:#ffffff; --fg:#2b2620; --muted:#7a7264;
+  --accent:#8a6d3b; --accent-fg:#fffdf6; --line:#ddd5c4; --chip:#efe9db;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1d1a15; --panel:#27231c; --fg:#e8e2d4; --muted:#9a917f;
+    --accent:#c8a35f; --accent-fg:#221c10; --line:#3d372c; --chip:#332e24;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1d1a15; --panel:#27231c; --fg:#e8e2d4; --muted:#9a917f;
+  --accent:#c8a35f; --accent-fg:#221c10; --line:#3d372c; --chip:#332e24;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.55}
+.wrap{max-width:980px;margin:0 auto;padding-block:20px 48px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));}
+h1{font-size:1.35rem;margin:0 0 4px}
+.sub{color:var(--muted);font-size:.9rem;margin:0 0 16px}
+.stage{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#4c463a}
+.stage canvas{display:block}
+.hint{position:absolute;left:50%;top:14px;transform:translateX(-50%);
+  background:rgba(20,16,10,.72);color:#f3ecd9;padding:6px 14px;border-radius:999px;
+  font-size:.85rem;pointer-events:none;transition:opacity .5s;white-space:nowrap}
+.panel{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.controls{flex:1 1 300px}
+.stats{flex:1 1 260px}
+.legend{flex:1 1 220px}
+.card h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px;font-weight:600}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.row:last-child{margin-bottom:0}
+label{font-size:.85rem;color:var(--muted)}
+input[type=range]{flex:1;min-width:90px;accent-color:var(--accent)}
+button{font:inherit;font-size:.85rem;padding:6px 12px;border-radius:8px;border:1px solid var(--line);
+  background:var(--chip);color:var(--fg);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+button.on{outline:2px solid var(--accent);outline-offset:-2px;font-weight:600}
+.stat{display:flex;justify-content:space-between;font-size:.88rem;padding:3px 0;border-bottom:1px dashed var(--line)}
+.stat:last-child{border-bottom:none}
+.stat b{font-variant-numeric:tabular-nums}
+.stat b.warn{color:#c0392b}
+.stat b.ok{color:#2e8b57}
+.bar{height:10px;border-radius:5px;margin:4px 0 2px}
+.bar.m{background:linear-gradient(90deg,#6e4f22,#a9884e,#dcc58e)}
+.bar.t{background:linear-gradient(90deg,#d8cfae,#8f7a4d,#3f3220)}
+.cap{font-size:.72rem;color:var(--muted);display:flex;justify-content:space-between}
+.explain{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:.88rem}
+.explain h2{font-size:.95rem;margin:0 0 8px}
+.explain ol{margin:6px 0 0;padding-left:1.3em}
+.explain li{margin:4px 0}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;font-size:.82rem}
+.chain span{background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
+.chain i{color:var(--accent);font-style:normal;font-weight:700}
+</style>
+
+<div class="wrap">
+  <h1>饮片摊晾翻动模拟</h1>
+  <p class="sub">拖动鼠标（或手指）在场地上划动翻动杆：杆经过处饮片被向两侧推开、部分翻面，厚度重分布，干燥加快。红圈为预置的「粘连临界区」——不翻动时边缘先干、中心仍湿粘，划一杆看中心能否散开。</p>
+
+  <div class="stage" id="stage">
+    <canvas id="c"></canvas>
+    <div class="hint" id="hint">按住并拖动 = 划动翻动杆</div>
+  </div>
+
+  <div class="panel">
+    <div class="card controls">
+      <h2>控制</h2>
+      <div class="row">
+        <label for="dens">撒布密度</label>
+        <input type="range" id="dens" min="0.6" max="1.6" step="0.05" value="1">
+        <b id="densVal">1.00×</b>
+      </div>
+      <div class="row">
+        <button class="primary" id="rescatter">重新撒布</button>
+        <button id="play">暂停</button>
+      </div>
+      <div class="row">
+        <label>显示</label>
+        <button id="mMoist" class="on">湿度</button>
+        <button id="mThick">厚度</button>
+        <label style="margin-left:8px">速度</label>
+        <button id="spd">1×</button>
+      </div>
+    </div>
+    <div class="card stats">
+      <h2>状态</h2>
+      <div class="stat"><span>全场平均湿度</span><b id="stMoist">–</b></div>
+      <div class="stat"><span>粘连区中心湿度</span><b id="stCore" class="warn">–</b></div>
+      <div class="stat"><span>粘连区中心厚度</span><b id="stCoreT">–</b></div>
+      <div class="stat"><span>粘连区状态</span><b id="stZone" class="warn">–</b></div>
+      <div class="stat"><span>翻动次数</span><b id="stStroke">0</b></div>
+    </div>
+    <div class="card legend">
+      <h2>图例</h2>
+      <label>湿度（色块颜色）</label>
+      <div class="bar m"></div>
+      <div class="cap"><span>湿</span><span>干</span></div>
+      <label style="margin-top:8px;display:inline-block">堆叠厚度（厚度模式下）</label>
+      <div class="bar t"></div>
+      <div class="cap"><span>薄 / 有空隙</span><span>厚 / 堆叠</span></div>
+      <div class="cap" style="margin-top:6px"><span>红描边 = 湿粘未散</span></div>
+    </div>
+  </div>
+
+  <div class="explain">
+    <h2>三处联动</h2>
+    <div class="chain">
+      <span>撒布密度</span><i>→</i><span>堆叠厚度</span><i>→</i><span>暴露面积 / 干燥速率</span><i>→</i><span>收缩 + 位置微移</span><i>→</i><span>空隙变大</span>
+    </div>
+    <ol>
+      <li><b>撒布密度 → 堆叠厚度</b>：密度高处饮片相互重叠，局部厚度升高；密度低处留有空隙。</li>
+      <li><b>翻动路径 → 厚度分布</b>：翻动杆把饮片沿杆的<b>法线方向向两侧</b>推开（并少量向前带），杆迹处变薄、两侧略增，部分饮片翻面露出湿面。</li>
+      <li><b>厚度 → 暴露面积 → 干燥速率</b>：越薄暴露越充分，干燥越快；厚堆内部干得慢。干燥使饮片收缩并微移，空隙进一步拉大。</li>
+      <li><b>粘连临界区</b>：中心厚度预设刚好超过粘连临界。不翻动时边缘薄处先干、中心厚处保持湿粘（红描边）；划一杆把中心推薄，湿度才能降过临界、饮片散开。</li>
+    </ol>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+<script>
+(function(){
+"use strict";
+const W=920,H=580;
+const T_CRIT=3.1, M_CRIT=0.45;          // 粘连临界：厚度 & 湿度
+const STK={x:W*0.66,y:H*0.52,r:95};     // 预置粘连临界区
+const ROD_R=46;
+
+const canvas=new fabric.Canvas('c',{selection:false,skipTargetFind:true});
+canvas.setDimensions({width:W,height:H});
+canvas.setDimensions({width:'100%',height:'auto'},{cssOnly:true});
+canvas.upperCanvasEl.style.touchAction='none';
+
+// 场地背景
+canvas.add(new fabric.Rect({left:0,top:0,width:W,height:H,fill:'#4c463a',selectable:false,evented:false}));
+// 粘连临界区标记
+const zoneRing=new fabric.Circle({left:STK.x-STK.r,top:STK.y-STK.r,radius:STK.r,
+  fill:'rgba(192,57,43,0.07)',stroke:'#c0392b',strokeWidth:1.5,strokeDashArray:[8,6],selectable:false,evented:false});
+const zoneLabel=new fabric.Text('粘连临界区',{left:STK.x,top:STK.y-STK.r-22,originX:'center',
+  fontSize:15,fill:'#e8b4a8',selectable:false,evented:false,fontFamily:'sans-serif'});
+canvas.add(zoneRing,zoneLabel);
+// 翻动杆
+const rodLine=new fabric.Line([0,0,0,0],{stroke:'#f0e9d6',strokeWidth:9,opacity:0.9,
+  strokeLineCap:'round',selectable:false,evented:false,visible:false});
+const rodTip=new fabric.Circle({radius:8,fill:'#c8a35f',stroke:'#f0e9d6',strokeWidth:2,
+  originX:'center',originY:'center',selectable:false,evented:false,visible:false});
+canvas.add(rodLine,rodTip);
+
+let slices=[],mounds=[],playing=true,speed=1,mode='moist',strokes=0;
+let thickDirty=true,lastThickRecompute=0;
+
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+
+function densityAt(x,y){
+  let d=0.22;
+  for(const m of mounds){const dx=x-m.x,dy=y-m.y;d+=m.a*Math.exp(-(dx*dx+dy*dy)/(2*m.s*m.s));}
+  const dx=x-STK.x,dy=y-STK.y;
+  d+=0.85*Math.exp(-(dx*dx+dy*dy)/(2*Math.pow(STK.r*0.6,2)));
+  return d;
+}
+
+function addSlice(x,y){
+  const bw=rnd(13,20),bh=bw*rnd(0.62,0.9);
+  const s={x,y,vx:0,vy:0,bw,bh,angle:rnd(0,180),moist:rnd(0.78,0.92),
+    thick:1,flipBoost:1,face:0,stuck:false,wasStuck:false,
+    obj:new fabric.Rect({left:x,top:y,width:bw,height:bh,originX:'center',originY:'center',
+      angle:0,objectCaching:false,selectable:false,evented:false,strokeWidth:0.6})};
+  s.obj.angle=s.angle;
+  canvas.add(s.obj);slices.push(s);
+}
+
+function buildGrid(cell){
+  const gw=Math.ceil(W/cell),g=new Array(gw*Math.ceil(H/cell));
+  for(let i=0;i<slices.length;i++){
+    const s=slices[i];
+    const k=clamp(s.x/cell|0,0,gw-1)+clamp(s.y/cell|0,0,Math.ceil(H/cell)-1)*gw;
+    (g[k]||(g[k]=[])).push(i);
+  }
+  return {g,gw,gh:Math.ceil(H/cell),cell};
+}
+function eachNeighbor(gr,s,r,fn){
+  const cx=clamp(s.x/gr.cell|0,0,gr.gw-1),cy=clamp(s.y/gr.cell|0,0,gr.gh-1);
+  for(let gy=cy-1;gy<=cy+1;gy++)for(let gx=cx-1;gx<=cx+1;gx++){
+    if(gx<0||gy<0||gx>=gr.gw||gy>=gr.gh)continue;
+    const bucket=gr.g[gx+gy*gr.gw];if(!bucket)continue;
+    for(const j of bucket){
+      const t=slices[j];if(t===s)continue;
+      const dx=t.x-s.x,dy=t.y-s.y;
+      if(dx*dx+dy*dy<r*r)fn(t,dx,dy,Math.sqrt(dx*dx+dy*dy)||0.001);
+    }
+  }
+}
+
+function recomputeThickness(){
+  const gr=buildGrid(30);
+  for(const s of slices){
+    let n=0;
+    eachNeighbor(gr,s,26,()=>{n++;});
+    s.thick=Math.min(6,1+n*0.32);
+  }
+  thickDirty=false;lastThickRecompute=performance.now();
+}
+
+function ensureSticky(){
+  // 把粘连区中心厚度调到刚好卡在临界之上
+  for(let guard=0;guard<300;guard++){
+    recomputeThickness();
+    let sum=0,cn=0;
+    for(const s of slices){
+      const d=Math.hypot(s.x-STK.x,s.y-STK.y);
+      if(d<STK.r*0.5){sum+=s.thick;cn++;}
+    }
+    const avg=cn?sum/cn:0;
+    if(avg>=T_CRIT*1.02)break;
+    for(let i=0;i<6;i++)
+      addSlice(STK.x+rnd(-1,1)*STK.r*0.45,STK.y+rnd(-1,1)*STK.r*0.45);
+  }
+}
+
+function scatter(mult){
+  for(const s of slices)canvas.remove(s.obj);
+  slices=[];strokes=0;
+  mounds=[];
+  for(let i=0;i<3;i++)
+    mounds.push({x:rnd(W*0.12,W*0.88),y:rnd(H*0.15,H*0.85),s:rnd(80,150),a:rnd(0.5,1.0)});
+  const target=Math.round(520*mult);
+  let guard=0;
+  while(slices.length<target&&guard++<target*60){
+    const x=rnd(18,W-18),y=rnd(18,H-18);
+    if(Math.random()<densityAt(x,y)/1.7)addSlice(x,y);
+  }
+  ensureSticky();
+  recomputeThickness();
+}
+
+// ---------- 颜色 ----------
+function lerpC(c1,c2,t){
+  return 'rgb('+Math.round(c1[0]+(c2[0]-c1[0])*t)+','+Math.round(c1[1]+(c2[1]-c1[1])*t)+','+Math.round(c1[2]+(c2[2]-c1[2])*t)+')';
+}
+const WET=[110,79,34],DRY=[220,197,142],WETB=[96,88,40],DRYB=[214,200,150];
+const THIN=[216,207,174],THICK=[63,50,32];
+function colorFor(s){
+  if(mode==='thick')return lerpC(THIN,THICK,clamp((s.thick-1)/3.4,0,1));
+  const t=clamp(1-(s.moist-0.02)/0.9,0,1);
+  return s.face?lerpC(WETB,DRYB,t):lerpC(WET,DRY,t);
+}
+
+// ---------- 翻动杆 ----------
+let rodDown=false,rodPrev=null,rodCur=null;
+function toField(e){
+  const r=canvas.upperCanvasEl.getBoundingClientRect();
+  return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};
+}
+function applyStroke(p0,p1){
+  const dx=p1.x-p0.x,dy=p1.y-p0.y,len=Math.hypot(dx,dy);
+  if(len<0.6)return;
+  const ux=dx/len,uy=dy/len,nx=-uy,ny=ux;   // 法线方向：向杆迹两侧推开
+  for(const s of slices){
+    // 点到线段距离
+    const t=clamp(((s.x-p0.x)*ux+(s.y-p0.y)*uy)/len,0,1);
+    const cx=p0.x+ux*t*len,cy=p0.y+uy*t*len;
+    const ox=s.x-cx,oy=s.y-cy,d=Math.hypot(ox,oy);
+    if(d>=ROD_R)continue;
+    const side=(nx*ox+ny*oy)>=0?1:-1;
+    const f=1-d/ROD_R;
+    const imp=f*230;
+    s.vx+=nx*side*imp+ux*imp*0.22;
+    s.vy+=ny*side*imp+uy*imp*0.22;
+    s.x+=nx*side*f*3.5;s.y+=ny*side*f*3.5;
+    if(Math.random()<0.12+0.5*f){          // 翻面：露出湿面，暴露面增大
+      s.face=1-s.face;s.flipBoost=2.3;s.angle+=rnd(-45,45);
+    }
+  }
+  thickDirty=true;
+}
+canvas.upperCanvasEl.addEventListener('pointerdown',e=>{
+  rodDown=true;rodPrev=rodCur=toField(e);
+  rodLine.set({x1:rodCur.x,y1:rodCur.y,x2:rodCur.x,y2:rodCur.y,visible:true});
+  rodTip.set({left:rodCur.x,top:rodCur.y,visible:true});
+  document.getElementById('hint').style.opacity=0;
+  canvas.upperCanvasEl.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+window.addEventListener('pointermove',e=>{
+  if(!rodDown)return;
+  const p=toField(e);
+  applyStroke(rodCur,p);
+  rodPrev=rodCur;rodCur=p;
+  rodLine.set({x2:p.x,y2:p.y});
+  rodTip.set({left:p.x,top:p.y});
+});
+window.addEventListener('pointerup',()=>{
+  if(!rodDown)return;
+  rodDown=false;strokes++;
+  recomputeThickness();
+});
+
+// ---------- 模拟主循环 ----------
+let last=performance.now(),statTimer=0;
+function step(now){
+  const rawDt=Math.min(0.05,(now-last)/1000);last=now;
+  const dt=playing?rawDt*speed:0;
+
+  if(dt>0){
+    if(thickDirty&&now-lastThickRecompute>120)recomputeThickness();
+    if(now-lastThickRecompute>800)recomputeThickness();
+    const gr=buildGrid(30);
+    const damp=Math.pow(0.1,dt);
+    for(const s of slices){
+      // 粘连判定：厚且湿 → 粘住不动
+      s.wasStuck=s.stuck;
+      s.stuck=s.thick>T_CRIT&&s.moist>M_CRIT;
+      if(s.stuck){s.vx=0;s.vy=0;}
+      else if(s.wasStuck){ // 刚脱离粘连：向外散开
+        const dx=s.x-STK.x,dy=s.y-STK.y,d=Math.hypot(dx,dy)||1;
+        const inZone=d<STK.r*1.2;
+        const b=rnd(50,95);
+        s.vx+=(inZone?dx/d:rnd(-1,1))*b;
+        s.vy+=(inZone?dy/d:rnd(-1,1))*b;
+      }
+      // 干燥：暴露面积 ∝ 1/厚度；翻面后短期暴露面增大
+      s.flipBoost+=(1-s.flipBoost)*Math.min(1,dt*0.3);
+      const exposure=clamp(1.55/s.thick,0.22,1.7)*s.flipBoost;
+      s.moist=Math.max(0.02,s.moist-0.0115*exposure*dt);
+      // 干燥收缩微移 + 低堆叠处相互排斥（空隙变大）
+      if(!s.stuck){
+        if(s.moist<0.6){s.vx+=rnd(-1,1)*14*dt;s.vy+=rnd(-1,1)*14*dt;}
+        const sc=1-0.24*(1-s.moist);
+        eachNeighbor(gr,s,s.bw*sc*0.75,(t,dx,dy,d)=>{
+          if(t.stuck)return;
+          const minD=(s.bw*sc+t.bw*(1-0.24*(1-t.moist)))*0.4;
+          if(d<minD){const f=(minD-d)/minD;s.vx-=dx/d*f*160*dt;s.vy-=dy/d*f*160*dt;}
+        });
+        s.vx*=damp;s.vy*=damp;
+        s.x=clamp(s.x+s.vx*dt,10,W-10);
+        s.y=clamp(s.y+s.vy*dt,10,H-10);
+      }
+      // 渲染属性
+      const o=s.obj,sc=1-0.24*(1-s.moist);
+      o.left=s.x;o.top=s.y;o.angle=s.angle;
+      o.scaleX=sc;o.scaleY=sc;
+      o.fill=colorFor(s);
+      o.stroke=s.stuck?'#c0392b':'rgba(0,0,0,0.22)';
+      o.strokeWidth=s.stuck?2:0.6;
+    }
+  }
+  canvas.requestRenderAll();
+
+  statTimer+=rawDt;
+  if(statTimer>0.25){statTimer=0;updateStats();}
+  requestAnimationFrame(step);
+}
+
+function updateStats(){
+  let mSum=0,coreM=0,coreT=0,coreN=0;
+  for(const s of slices){
+    mSum+=s.moist;
+    if(Math.hypot(s.x-STK.x,s.y-STK.y)<STK.r*0.45){coreM+=s.moist;coreT+=s.thick;coreN++;}
+  }
+  const avgM=mSum/slices.length;
+  coreM=coreN?coreM/coreN:0;coreT=coreN?coreT/coreN:0;
+  document.getElementById('stMoist').textContent=(avgM*100).toFixed(1)+'%';
+  const elCore=document.getElementById('stCore');
+  elCore.textContent=(coreM*100).toFixed(1)+'%';
+  document.getElementById('stCoreT').textContent=coreT.toFixed(2)+' / 临界 '+T_CRIT;
+  const elZone=document.getElementById('stZone');
+  let txt,cls;
+  if(coreT<T_CRIT*0.8&&coreM<M_CRIT){txt='已散开 ✓';cls='ok';}
+  else if(coreT<T_CRIT*0.8){txt='已推薄，干燥中…';cls='ok';}
+  else if(coreM>M_CRIT){txt='中心仍湿粘';cls='warn';}
+  else{txt='已干松';cls='ok';}
+  elZone.textContent=txt;elZone.className=cls;elCore.className=cls;
+  document.getElementById('stStroke').textContent=strokes;
+}
+
+// ---------- 控件 ----------
+const dens=document.getElementById('dens'),densVal=document.getElementById('densVal');
+dens.addEventListener('input',()=>densVal.textContent=(+dens.value).toFixed(2)+'×');
+document.getElementById('rescatter').addEventListener('click',()=>scatter(+dens.value));
+const playBtn=document.getElementById('play');
+playBtn.addEventListener('click',()=>{playing=!playing;playBtn.textContent=playing?'暂停':'继续';});
+const mMoist=document.getElementById('mMoist'),mThick=document.getElementById('mThick');
+mMoist.addEventListener('click',()=>{mode='moist';mMoist.classList.add('on');mThick.classList.remove('on');});
+mThick.addEventListener('click',()=>{mode='thick';mThick.classList.add('on');mMoist.classList.remove('on');});
+const speeds=[1,2,4];let spdI=0;
+const spdBtn=document.getElementById('spd');
+spdBtn.addEventListener('click',()=>{spdI=(spdI+1)%speeds.length;speed=speeds[spdI];spdBtn.textContent=speed+'×';});
+
+scatter(1);
+requestAnimationFrame(step);
+})();
+</script>
