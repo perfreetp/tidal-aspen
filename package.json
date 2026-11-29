@@ -1,0 +1,26 @@
+{
+  "name": "corridor-overlay-review",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "廊道方案叠合评审视图 — SolidJS + Konva",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "smoke": "esbuild scripts/smoke.ts --bundle --platform=node --format=esm --outfile=scripts/.smoke.mjs --log-level=warning && node scripts/.smoke.mjs"
+  },
+  "dependencies": {
+    "konva": "9.3.16",
+    "solid-js": "1.9.8"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "vite": "6.3.5",
+    "vite-plugin-solid": "2.11.6"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}
